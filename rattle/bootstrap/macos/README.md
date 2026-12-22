@@ -29,7 +29,7 @@ python3 -B rattle/bootstrap/macos/check_programs.py tests/language/...    # or s
 
 With `--target aarch64-linux` it builds the same tests for ARM64 Linux. They run on an ARM64 Linux machine, or through a `--runner` command that runs a shell on one, such as a container with an image that you have. Their exceptions are in `linux_exceptions.json`.
 
-On ARM64 Linux a program's stacks follow `ulimit -s`, as on x86-64 Linux, and `--stack-size` sets the size to use where the limit is more than the machine's memory. Each stack gets twice the size asked for, since ARM64 frames are larger.
+On ARM64 Linux a program's stacks follow `ulimit -s`, as on x86-64 Linux, and `--stack-size` sets the size to use where the limit is more than the machine's memory. Each stack gets twice the size asked for, since ARM64 frames are larger. The exception is `main` in a program linked to the C library: it runs on the stack that Linux made, which has the size of the limit and no more.
 
 ```sh
 python3 -B rattle/bootstrap/macos/check_programs.py --target aarch64-linux \
