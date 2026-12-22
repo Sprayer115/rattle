@@ -156,10 +156,20 @@ pub fn compile_program_for_cpu(
     foreign_dylib: Option<&str>,
     limits: CompilationConfig,
 ) -> Result<Vec<u8>, String> {
-    compile_program_for_with_linker(os, cpu, crates, main_crate, foreign_dylib, None, limits)
+    compile_program_for_with_linker(
+        os,
+        cpu,
+        crates,
+        main_crate,
+        foreign_dylib,
+        None,
+        limits,
+        limits::DEFAULT_STACK_BYTES,
+    )
 }
 
 /// Compile a full program's MIR [`Unit`]s with an optional ELF `PT_INTERP` dynamic linker path.
+/// On Linux `stack_size` is for when `ulimit -s` is unlimited. macOS doesn't use it.
 #[partial]
 pub fn compile_program_for_with_linker(
     os: Arm64Os,
@@ -169,6 +179,7 @@ pub fn compile_program_for_with_linker(
     foreign_dylib: Option<&str>,
     dynamic_linker: Option<&str>,
     limits: CompilationConfig,
+    stack_size: u64,
 ) -> Result<Vec<u8>, String> {
     emit_program(
         os,
@@ -180,6 +191,7 @@ pub fn compile_program_for_with_linker(
         foreign_dylib,
         dynamic_linker,
         limits,
+        stack_size,
         true,
     )
 }
@@ -208,11 +220,13 @@ pub fn compile_program_with_crossings(
         foreign_dylib,
         None,
         limits,
+        limits::DEFAULT_STACK_BYTES,
         true,
     )
 }
 
 /// Compile a program with preserved foreign crossings and an optional ELF `PT_INTERP` dynamic linker path.
+/// On Linux `stack_size` is for when `ulimit -s` is unlimited. macOS doesn't use it.
 #[partial]
 pub fn compile_program_with_crossings_and_linker(
     os: Arm64Os,
@@ -224,6 +238,7 @@ pub fn compile_program_with_crossings_and_linker(
     foreign_dylib: Option<&str>,
     dynamic_linker: Option<&str>,
     limits: CompilationConfig,
+    stack_size: u64,
 ) -> Result<Vec<u8>, String> {
     emit_program(
         os,
@@ -235,6 +250,7 @@ pub fn compile_program_with_crossings_and_linker(
         foreign_dylib,
         dynamic_linker,
         limits,
+        stack_size,
         true,
     )
 }
@@ -270,6 +286,7 @@ fn emit_program(
     foreign_dylib: Option<&str>,
     dynamic_linker: Option<&str>,
     limits: CompilationConfig,
+    stack_size: u64,
     short_branches: bool,
 ) -> Result<Vec<u8>, String> {
     let is_linux = matches!(os, Arm64Os::Linux);
@@ -555,7 +572,7 @@ fn emit_program(
             if key.id == RT_START {
                 let buf = if is_linux {
                     linux_start_idx = Some(code_items.len());
-                    linux_runtime::emit_start(main_key)
+                    linux_runtime::emit_start(main_key, stack_size)
                 } else {
                     runtime::emit_start(main_key)
                 };
@@ -612,7 +629,8 @@ fn emit_program(
             } else if key.id == RT_IGNORE_ACTION {
                 bss_items.push((key, 32, 8));
             } else if key.id == RT_BOUNDS {
-                bss_items.push((key, 48, 8));
+                // Six addresses and, on Linux, the size of a thread's stack.
+                bss_items.push((key, if is_linux { 56 } else { 48 }, 8));
             }
         } else if key.kind == KIND_SYSCALL {
             let Some(name) = interner.syscalls.get(key.id as usize) else {
@@ -695,7 +713,7 @@ fn emit_program(
     if is_linux && linux_dynamic {
         if let Some(idx) = linux_start_idx {
             if let Some(slot) = code_items.get_mut(idx) {
-                slot.1 = linux_runtime::emit_start_dynamic(main_key, is_bionic);
+                slot.1 = linux_runtime::emit_start_dynamic(main_key, is_bionic, stack_size);
             }
         }
         if let Some(idx) = linux_spawn_idx {
@@ -745,6 +763,7 @@ fn emit_program(
             foreign_dylib,
             dynamic_linker,
             limits,
+            stack_size,
             false,
         );
     }

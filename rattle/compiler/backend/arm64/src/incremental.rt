@@ -528,6 +528,7 @@ pub struct Arm64Incremental {
     os: Arm64Os,
     cpu: Arm64Cpu,
     limits: CompilationConfig,
+    stack_size: u64,
     generation: u64,
     short_branches: bool,
     needs_full_sync: bool,
@@ -891,11 +892,12 @@ fn same_crossings(a: &[(u64, PackedDeclaration)], b: &[(u64, PackedDeclaration)]
 }
 
 impl Arm64Incremental {
-    pub fn new(os: Arm64Os, cpu: Arm64Cpu, limits: CompilationConfig) -> Self {
+    pub fn new(os: Arm64Os, cpu: Arm64Cpu, limits: CompilationConfig, stack_size: u64) -> Self {
         Arm64Incremental {
             os,
             cpu,
             limits,
+            stack_size,
             generation: 0,
             short_branches: true,
             needs_full_sync: true,
@@ -1708,7 +1710,7 @@ impl Arm64Incremental {
                     if rt_id == RT_START {
                         let buf = if is_linux {
                             linux_start_idx = Some(code_items.len());
-                            linux_runtime::emit_start(dummy_main_key)
+                            linux_runtime::emit_start(dummy_main_key, self.stack_size)
                         } else {
                             runtime::emit_start(dummy_main_key)
                         };
@@ -1783,7 +1785,7 @@ impl Arm64Incremental {
                     } else if rt_id == RT_IGNORE_ACTION {
                         bss_items.push((target, 32, 8));
                     } else if rt_id == RT_BOUNDS {
-                        bss_items.push((target, 48, 8));
+                        bss_items.push((target, if is_linux { 56 } else { 48 }, 8));
                     }
                 }
                 CanonTarget::Syscall(csid) => {
@@ -1876,7 +1878,7 @@ impl Arm64Incremental {
         if is_linux && linux_dynamic {
             if let Some(idx) = linux_start_idx {
                 let eidx = ephemeral_code.len();
-                let buf = linux_runtime::emit_start_dynamic(dummy_main_key, is_bionic);
+                let buf = linux_runtime::emit_start_dynamic(dummy_main_key, is_bionic, self.stack_size);
                 ephemeral_code.push(encode_runtime_buf(&buf, main_ccid));
                 if let Some(slot) = code_items.get_mut(idx) {
                     slot.1 = CodeSource::Ephemeral(eidx);
